@@ -22,7 +22,7 @@ RUN (getent group ${GROUP_ID} || groupadd -g ${GROUP_ID} agent) && \
 USER agent
 
 # Install the OpenCode CLI (installs to $HOME/.opencode/bin by default)
-RUN curl -fsSL https://opencode.ai/install | bash
+RUN curl -fsSL https://opencode.ai/v2/install | bash
 ENV PATH="/home/agent/.opencode/bin:${PATH}"
 
 # Entrypoint builds opencode.json at container start from OPENCODE_MODELS
