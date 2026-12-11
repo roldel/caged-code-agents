@@ -12,14 +12,37 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # dockerfile/context: overridden for local-ai/opencode, which builds from its
 #   parent directory so both engines can share one entrypoint.sh (see
 #   local-ai/opencode/*/README.md).
+# Docker cannot remap the host user at container start, so the image's agent
+# user is created with the invoking human's uid/gid. On Linux, sudo is often
+# the only way to open the Docker socket; inside that script id -u is 0, and
+# useradd refuses a second uid 0. SUDO_UID/SUDO_GID are the human who typed
+# sudo. Without sudo (macOS Docker Desktop, or a user who can open the socket),
+# those variables are unset and id -u is already the right id.
+resolve_docker_host_ids() {
+  if [ -n "${SUDO_UID:-}" ] && [ -n "${SUDO_GID:-}" ]; then
+    docker_user_id="$SUDO_UID"
+    docker_group_id="$SUDO_GID"
+  else
+    docker_user_id="$(id -u)"
+    docker_group_id="$(id -g)"
+  fi
+  if [ "$docker_user_id" -eq 0 ]; then
+    echo >&2 "ERROR: refusing to bake uid 0 into a Docker image."
+    echo >&2 "The container user must be the human who owns the project files."
+    echo >&2 "Run this script as that user, or with sudo from that user so SUDO_UID is set."
+    exit 1
+  fi
+}
+
 build() {
   local engine="$1" dir="$2" tag="$3"
   local dockerfile="${4:-$dir/Dockerfile}" context="${5:-$dir}"
   echo "==> [$engine] building $tag (--no-cache)"
   if [ "$engine" = "docker" ]; then
+    resolve_docker_host_ids
     docker build --no-cache \
-      --build-arg USER_ID="$(id -u)" \
-      --build-arg GROUP_ID="$(id -g)" \
+      --build-arg USER_ID="$docker_user_id" \
+      --build-arg GROUP_ID="$docker_group_id" \
       -f "$dockerfile" -t "$tag" "$context"
   else
     podman build --no-cache -f "$dockerfile" -t "$tag" "$context"

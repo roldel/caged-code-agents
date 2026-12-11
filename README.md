@@ -93,7 +93,7 @@ Docker and Podman both aim at that, but they wire it up differently.
 
 **Docker binds your user at image build. Podman binds your user at container run.**
 
-- **Docker** cannot remap your host UID/GID onto the in-container `agent` user when you start the container. So the image is built with your IDs baked in (`--build-arg USER_ID=$(id -u) --build-arg GROUP_ID=$(id -g)`; required, or the build fails). That matches the user who built the image. If another host user runs the same image later, the container still starts, but ownership on the mount may not match them — they need their own build.
+- **Docker** cannot remap your host UID/GID onto the in-container `agent` user when you start the container. So the image is built with your IDs baked in (`--build-arg USER_ID=$(id -u) --build-arg GROUP_ID=$(id -g)`; required, or the build fails). That matches the user who built the image. The build scripts do the same under `sudo`: they pass `SUDO_UID`/`SUDO_GID`, the id of the person who invoked `sudo`, because `id -u` inside that script is 0 and cannot be the container's `agent` user. Without `sudo` they use `id -u` directly, which is the macOS Docker Desktop path and the path for a Linux user who can already open the Docker socket. If another host user runs the same image later, the container still starts, but ownership on the mount may not match them — they need their own build.
 - **Podman** can map the user who starts the container onto a fixed in-image `agent` (`uid=1000`/`gid=1000`) at run time via `--userns=keep-id:uid=1000,gid=1000`. One image works for any host user; that flag must always be present on `podman run`.
 
 Same goal either way. Choose the engine that fits how you build and share images.
