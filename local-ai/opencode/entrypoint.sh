@@ -10,8 +10,67 @@ set -euo pipefail
 # Which model is preselected on launch. Defaults to the first in the list.
 : "${OPENCODE_DEFAULT_MODEL:=}"
 
-# Override if Ollama isn't reachable at the default docker host alias
-: "${OLLAMA_BASE_URL:=http://host.docker.internal:11434/v1}"
+# Where this container sends model discovery and inference.
+#
+# OLLAMA_ADDR is the only setting: an IP, a hostname, host:port, or a full
+# http(s) URL. Port defaults to 11434.
+#   OLLAMA_ADDR=192.168.1.50
+#   OLLAMA_ADDR=192.168.1.50:11434
+#   OLLAMA_ADDR=http://192.168.1.50:11434/v1
+#
+# Unset, the target is Ollama on the machine running this container
+# (host.docker.internal). That name comes from
+# --add-host=host.docker.internal:host-gateway.
+#
+# Named OLLAMA_ADDR rather than OLLAMA_HOST: on the Ollama machine, OLLAMA_HOST
+# is the address the server binds to (often 0.0.0.0:11434).
+resolve_ollama_base_url() {
+  : "${OLLAMA_ADDR:=}"
+  ollama_target_overridden=0
+
+  # Reject the old name outright so a stale -e does not silently keep the
+  # default machine.
+  if [ -n "${OLLAMA_BASE_URL:-}" ]; then
+    echo "entrypoint: OLLAMA_BASE_URL has been removed. Set OLLAMA_ADDR to the Ollama machine, for example 192.168.1.50 or http://192.168.1.50:11434/v1." >&2
+    exit 1
+  fi
+
+  if [ -z "$OLLAMA_ADDR" ]; then
+    ollama_base_url="http://host.docker.internal:11434/v1"
+    return
+  fi
+
+  ollama_target_overridden=1
+  local addr="$OLLAMA_ADDR"
+  local scheme="http"
+  case "$addr" in
+    https://*)
+      scheme="https"
+      addr="${addr#https://}"
+      ;;
+    http://*)
+      addr="${addr#http://}"
+      ;;
+  esac
+  # A full URL may still carry /v1. Drop that, then apply the default port.
+  addr="${addr%/}"
+  addr="${addr%/v1}"
+  if [ -z "$addr" ] || [ -z "${addr%%:*}" ]; then
+    echo "entrypoint: OLLAMA_ADDR '${OLLAMA_ADDR}' is not a usable address" >&2
+    exit 1
+  fi
+  case "$addr" in
+    *:*) ;;
+    *) addr="${addr}:11434" ;;
+  esac
+  ollama_base_url="${scheme}://${addr}/v1"
+}
+
+resolve_ollama_base_url
+
+if [ "$ollama_target_overridden" -eq 1 ]; then
+  echo "entrypoint: using Ollama at ${ollama_base_url}" >&2
+fi
 
 if [ -z "$OPENCODE_MODELS" ]; then
   if [ ! -t 0 ]; then
@@ -22,19 +81,19 @@ if [ -z "$OPENCODE_MODELS" ]; then
 
   # Native Ollama API lives one level up from the OpenAI-compatible /v1 path.
   # Strip a trailing slash first so "…/v1/" strips down to "…", not "…/v1".
-  ollama_api_root="${OLLAMA_BASE_URL%/}"
+  ollama_api_root="${ollama_base_url%/}"
   ollama_api_root="${ollama_api_root%/v1}"
 
   tags_json=$(curl -fsS "${ollama_api_root}/api/tags") || {
     echo "entrypoint: couldn't reach Ollama at ${ollama_api_root}/api/tags" >&2
-    echo "entrypoint: make sure Ollama is running on the host, or pass -e OPENCODE_MODELS=\"model1,model2\" to skip discovery." >&2
+    echo "entrypoint: check that Ollama is running at that address and accepting connections, or pass -e OPENCODE_MODELS=\"model1,model2\" to skip discovery." >&2
     exit 1
   }
 
   mapfile -t available < <(printf '%s' "$tags_json" | jq -r '.models[].name')
 
   if [ "${#available[@]}" -eq 0 ]; then
-    echo "entrypoint: Ollama has no models pulled yet. Run 'ollama pull <model>' on the host first." >&2
+    echo "entrypoint: Ollama has no models pulled yet. Run 'ollama pull <model>' on the Ollama machine first." >&2
     exit 1
   fi
 
@@ -160,14 +219,14 @@ mkdir -p "$HOME/.config/opencode"
 
 jq -n \
   --argjson models "$models_json" \
-  --arg baseURL "$OLLAMA_BASE_URL" \
+  --arg baseURL "$ollama_base_url" \
   --arg default "ollama/$default_model" \
   '{
     "$schema": "https://opencode.ai/config.json",
     "provider": {
       "ollama": {
         "npm": "@ai-sdk/openai-compatible",
-        "name": "Ollama (host)",
+        "name": "Ollama",
         "options": {
           "baseURL": $baseURL,
           "apiKey": "ollama"

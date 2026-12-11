@@ -20,9 +20,10 @@ build from `local-ai/opencode/` with `-f` pointing at this leaf's Dockerfile:
       -w /workspace \
       localhost/cca-opencode:latest
 
-On start, the container asks your host's Ollama for its installed models
+On start, the container asks Ollama for its installed models
 (`GET /api/tags`) and prompts you to pick which ones to expose, then which of
-those should be the default:
+those should be the default. By default that Ollama is on the machine running
+the container. `OLLAMA_ADDR` selects another station; see below.
 
     Available Ollama models:
       #   MODEL           PARAMS  QUANT   SIZE
@@ -49,9 +50,9 @@ Context window isn't shown here: Ollama's actual context length is a runtime
 setting (its own default, or the `OLLAMA_CONTEXT_LENGTH` slider in the
 desktop app / env var) that's re-negotiated per request rather than a fixed
 model property — adjust it live in Ollama itself rather than by picking a
-differently-tagged model here. Model IDs must already exist in your host's
-Ollama (`ollama list`) — this just registers them with OpenCode, it doesn't
-pull them.
+differently-tagged model here. Model IDs must already exist in the Ollama
+this container is pointed at (`ollama list`) — this just registers them with
+OpenCode, it doesn't pull them.
 
 ### Non-interactive / scripted runs
 
@@ -67,3 +68,34 @@ scripts). `OPENCODE_DEFAULT_MODEL` defaults to the first entry if omitted:
       -v "$(pwd):/workspace" \
       -w /workspace \
       localhost/cca-opencode:latest
+
+### Ollama on another station
+
+With no address set, the container uses Ollama on the machine running the
+container: `http://host.docker.internal:11434/v1`. The `--add-host` flag in
+the commands above is what makes that name resolve.
+
+`OLLAMA_ADDR` is the only address setting. Pass an IP, a hostname, or
+`host:port` (port defaults to `11434`). A full URL is the same setting
+(`http://192.168.1.50:11434/v1`). The entrypoint builds
+`http://<host>:<port>/v1` from that and uses it both to list models and to
+run inference. A directly reachable address can omit `--add-host`:
+
+    podman run -it --rm \
+      --pull=never \
+      --userns=keep-id:uid=1000,gid=1000 \
+      -e OLLAMA_ADDR=192.168.1.50 \
+      -v "$(pwd):/workspace" \
+      -w /workspace \
+      localhost/cca-opencode:latest
+
+`OPENCODE_MODELS` and `OPENCODE_DEFAULT_MODEL` work the same way with a
+remote address.
+
+On the station that runs Ollama, the server has to accept LAN connections.
+For a native install, set `OLLAMA_HOST=0.0.0.0:11434` there — that variable
+is the server's bind address, separate from `OLLAMA_ADDR` in this container.
+A listener on `127.0.0.1` alone answers only on that station. A containerized
+Ollama needs the port published on all interfaces (`-p 11434:11434`). Allow
+TCP `11434` from the LAN in that machine's firewall. Ollama does not
+authenticate clients; use this on a trusted network.

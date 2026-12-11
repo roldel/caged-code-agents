@@ -20,7 +20,7 @@ Sign in interactively on first launch. Containers are disposable, so re-auth eac
 
 ### Local (Ollama)
 
-Requires [Ollama](https://ollama.com/) on the host with models already pulled (`ollama list`). The container only registers model IDs with OpenCode; pick models at run time — no image rebuild.
+Requires [Ollama](https://ollama.com/) with models already pulled (`ollama list`). By default the container uses Ollama on the same machine. Set `OLLAMA_ADDR` to a private IP, hostname, or `host:port` to use Ollama on another station on the LAN. The container only registers model IDs with OpenCode; pick models at run time — no image rebuild.
 
 | Agent | Docker | Podman |
 |-------|--------|--------|
@@ -120,14 +120,14 @@ docker run -it --rm \
   cca-claude-code
 ```
 
-Same idea everywhere else: `cd` into the leaf directory, build the image, then `run` with your project bind-mounted at `/workspace`. Podman builds use fixed tags under `localhost/…:latest`, `--userns=keep-id:uid=1000,gid=1000`, and usually `--pull=never`. Local OpenCode also needs host Ollama reachability (`--add-host=host.docker.internal:host-gateway`); see its leaf README for model selection — an interactive picker by default, or `OPENCODE_MODELS`/`OPENCODE_DEFAULT_MODEL` for scripted runs. OpenCode's build step differs slightly: `cd local-ai/opencode` (not the leaf) and pass `-f docker/Dockerfile` or `-f podman/Dockerfile`, since it shares `entrypoint.sh` across both engines.
+Same idea everywhere else: `cd` into the leaf directory, build the image, then `run` with your project bind-mounted at `/workspace`. Podman builds use fixed tags under `localhost/…:latest`, `--userns=keep-id:uid=1000,gid=1000`, and usually `--pull=never`. Local OpenCode reaches Ollama on the same machine through `--add-host=host.docker.internal:host-gateway`, or on another LAN station through `-e OLLAMA_ADDR=<private-ip>`. See its leaf README for model selection — an interactive picker by default, or `OPENCODE_MODELS`/`OPENCODE_DEFAULT_MODEL` for scripted runs — and for `OLLAMA_ADDR`. OpenCode's build step differs slightly: `cd local-ai/opencode` (not the leaf) and pass `-f docker/Dockerfile` or `-f podman/Dockerfile`, since it shares `entrypoint.sh` across both engines.
 
 ---
 
 ## Notes
 
 - **Cloud auth is interactive.** Credentials are not baked into the images. Each fresh cloud container needs a sign-in.
-- **Local models live on the host.** OpenCode registers model IDs only; pull them with Ollama yourself first.
+- **Local models live in Ollama.** By default that is the machine running the container. `OLLAMA_ADDR` points the container at another station (a private IP, hostname, or `host:port`). OpenCode registers model IDs only; pull models with Ollama on that machine first.
 - **Scope is the mount.** Anything outside the bind-mounted path is not available to the agent on the host filesystem.
 - **Docker or Podman required.** Build and run with whichever engine's directory you pick — see [Permission strategy](#permission-strategy) for how each one keeps the container's non-root user in sync with yours.
 - **Base images are intentionally unpinned.** Every Dockerfile floats on `python:slim-bookworm` rather than a pinned version, so a `--no-cache` rebuild always picks up current Debian security patches. None of these images run Python application code — it's just the lightweight Debian base each CLI installer runs on top of — so the usual breaking-change risk of floating tags doesn't really apply here. Pin a specific tag yourself if you need fully reproducible builds.
